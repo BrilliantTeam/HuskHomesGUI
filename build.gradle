@@ -2,7 +2,7 @@ import org.apache.tools.ant.filters.ReplaceTokens
 
 plugins {
     id 'java'
-    id 'com.gradleup.shadow' version '9.2.2'
+    id 'com.gradleup.shadow' version '9.6.1'
     id 'org.ajoberstar.grgit' version '5.2.1'
 }
 
@@ -29,7 +29,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'io.papermc.paper:paper-api:26.3.build.181-stable'
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.265-stable'
     compileOnly 'org.jetbrains:annotations:24.0.1'
     compileOnly 'net.william278.huskhomes:huskhomes-bukkit:4.11'
 

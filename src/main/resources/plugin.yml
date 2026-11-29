@@ -2,7 +2,7 @@ name: HuskHomesGUI
 main: net.william278.huskhomes.gui.HuskHomesGui
 version: '${version}'
 description: '${description}'
-api-version: '1.21'
+api-version: '26.3'
 depend: [ 'HuskHomes' ]
 author: 'William278'
 website: 'https://william278.net/'
