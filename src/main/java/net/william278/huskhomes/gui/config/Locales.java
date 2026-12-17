@@ -50,6 +50,12 @@ public class Locales {
     private Locales() {
     }
 
+    public boolean addMissing(@NotNull Locales defaults) {
+        final int size = rawLocales.size();
+        defaults.rawLocales.forEach(rawLocales::putIfAbsent);
+        return rawLocales.size() > size;
+    }
+
     /**
      * Returns a raw, un-formatted locale loaded from the locales file
      *
@@ -97,7 +103,7 @@ public class Locales {
         return getRawLocale(localeId, Arrays.stream(replacements)
                 .map(Locales::escapeText).toArray(String[]::new))
                 .map(MineDown::new).map(MineDown::toComponent)
-                .map(LegacyComponentSerializer.builder().build()::serialize)
+                .map(LegacyComponentSerializer.builder().hexColors().useUnusualXRepeatedCharacterHexFormat().build()::serialize)
                 .orElse("");
     }
 
@@ -151,13 +157,17 @@ public class Locales {
      * @throws NullPointerException if the string is null
      */
     public static String textWrap(@NotNull HuskHomesGui plugin, @NotNull String string) {
+        return textWrap(plugin, string, "item_description_line_style");
+    }
+
+    public static String textWrap(@NotNull HuskHomesGui plugin, @NotNull String string, @NotNull String lineLocale) {
         // ([\x00-\xFF]{1,2}|.?){27}
         Matcher matcher = Pattern.compile("([\\x00-\\xFF]{1,2}|.?){"+ plugin.getSettings().getTextWrapLength() +"}").matcher(string);
         StringBuilder out = new StringBuilder();
 
         while (matcher.find()) {
             if (!matcher.group().trim().equals("")) {
-                out.append(plugin.getLocales().getLocale("item_description_line_style", matcher.group().trim()));
+                out.append(plugin.getLocales().getLocale(lineLocale, matcher.group().trim()));
             }
         }
         return String.valueOf(out);

@@ -24,6 +24,7 @@ import net.william278.huskhomes.gui.command.HuskHomesGuiCommand;
 import net.william278.huskhomes.gui.config.Locales;
 import net.william278.huskhomes.gui.config.Settings;
 import net.william278.huskhomes.gui.listener.ListListener;
+import net.william278.huskhomes.gui.rating.RatingStorage;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 
@@ -33,10 +34,12 @@ import java.util.logging.Level;
 public class HuskHomesGui extends JavaPlugin implements HuskHomesGuiPlugin {
     private Settings settings;
     private Locales locales;
+    private RatingStorage ratings;
 
     public void onEnable() {
         // Load settings and locales
         this.reloadConfigFiles();
+        this.ratings = new RatingStorage(this);
 
         // Register event listener and command
         getServer().getPluginManager().registerEvents(new ListListener(this), this);
@@ -49,6 +52,11 @@ public class HuskHomesGui extends JavaPlugin implements HuskHomesGuiPlugin {
     public void reloadConfigFiles() {
         this.settings = loadSettings();
         this.locales = loadLocales();
+    }
+
+    @NotNull
+    public RatingStorage getRatings() {
+        return ratings;
     }
 
     @Override

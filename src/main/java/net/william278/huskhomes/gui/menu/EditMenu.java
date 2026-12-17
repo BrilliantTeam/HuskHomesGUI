@@ -21,15 +21,12 @@ package net.william278.huskhomes.gui.menu;
 
 import de.themoep.inventorygui.InventoryGui;
 import de.themoep.inventorygui.StaticGuiElement;
-import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
-import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.william278.huskhomes.gui.HuskHomesGui;
 import net.william278.huskhomes.position.Home;
@@ -42,6 +39,7 @@ import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -60,7 +58,7 @@ public class EditMenu<T extends SavedPosition> extends Menu {
     private static String[] getEditMenuLayout() {
         return new String[]{
                 "        b",
-                " undip r ",
+                "undcipm r",
                 "         "
         };
     }
@@ -139,7 +137,7 @@ public class EditMenu<T extends SavedPosition> extends Menu {
                         if (click.getWhoClicked() instanceof Player player) {
                             this.close(api.adaptUser(player));
                             prompt(player, plugin.getLocales().getLocale("edit_name_title", position.getName()),
-                                    plugin.getLocales().getLocale("edit_name_button"), positionIcon,
+                                    positionIcon,
                                     position.getName(), text -> {
                                         try {
                                             if (position instanceof Home home) {
@@ -169,7 +167,7 @@ public class EditMenu<T extends SavedPosition> extends Menu {
                         if (click.getWhoClicked() instanceof Player player) {
                             this.close(api.adaptUser(player));
                             prompt(player, plugin.getLocales().getLocale("edit_description_title", position.getName()),
-                                    plugin.getLocales().getLocale("edit_description_button"), positionIcon,
+                                    positionIcon,
                                     // Description or default_description
                                     !position.getMeta().getDescription().isBlank() ?
                                             position.getMeta().getDescription()
@@ -219,6 +217,32 @@ public class EditMenu<T extends SavedPosition> extends Menu {
                         plugin.getLocales().getLocale("edit_privacy_message", (home.isPublic() ?
                                 plugin.getLocales().getLocale("edit_privacy_message_public")
                                 : plugin.getLocales().getLocale("edit_privacy_message_private")))));
+            }
+
+            menu.addElement(new StaticGuiElement('c',
+                    icon(21006),
+                    (click) -> {
+                        if (click.getWhoClicked() instanceof Player player) {
+                            this.close(api.adaptUser(player));
+                            openCategories(player, Category.of(position));
+                        }
+                        return true;
+                    },
+                    plugin.getLocales().getLocale("edit_category_button",
+                            categoryNames(Category.of(position), "category_none"))));
+
+            if (canRate(position)) {
+                menu.addElement(new StaticGuiElement('m',
+                        icon(20008),
+                        (click) -> {
+                            if (click.getWhoClicked() instanceof Player player) {
+                                RatingMenu.open(plugin, player, position, () -> this.show(api.adaptUser(player)));
+                            }
+                            return true;
+                        },
+                        plugin.getLocales().getLocale("rating_view_button")));
+            } else {
+                menu.removeElement('m');
             }
 
             // Deleting
@@ -277,33 +301,38 @@ public class EditMenu<T extends SavedPosition> extends Menu {
         };
     }
 
-    private void prompt(@NotNull Player player, @NotNull String title, @NotNull String confirm,
-                        @NotNull ItemStack icon, @NotNull String initial, @NotNull Predicate<String> submit) {
-        final LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
-        final ClickCallback.Options once = ClickCallback.Options.builder()
-                .uses(1).lifetime(ClickCallback.DEFAULT_LIFETIME).build();
-        player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(legacy.deserialize(title))
-                        .canCloseWithEscape(false)
+    private void openCategories(@NotNull Player player, @NotNull Set<Category> selected) {
+        final List<ActionButton> buttons = categoryButtons(selected, () -> openCategories(player, selected));
+        buttons.add(button(text("edit_category_save"), view -> {
+            setPositionCategories(position, selected);
+            player.closeDialog();
+            this.show(api.adaptUser(player));
+        }));
+        showGrid(player, text("edit_category_title", position.getName()),
+                List.of(DialogBody.plainMessage(text("edit_category_description"))), buttons,
+                button(text("dialog_back"), view -> {
+                    player.closeDialog();
+                    this.show(api.adaptUser(player));
+                }), 5);
+    }
+
+    private void prompt(@NotNull Player player, @NotNull String title, @NotNull ItemStack icon,
+                        @NotNull String initial, @NotNull Predicate<String> submit) {
+        showDialog(player, DialogBase.builder(LegacyComponentSerializer.legacySection().deserialize(title))
                         .body(List.of(DialogBody.item(icon).build()))
                         .inputs(List.of(DialogInput.text("text", Component.empty())
                                 .labelVisible(false)
                                 .initial(initial)
                                 .maxLength(Math.max(256, initial.length()))
-                                .build()))
-                        .build())
-                .type(DialogType.confirmation(
-                        ActionButton.builder(legacy.deserialize(confirm))
-                                .action(DialogAction.customClick((view, audience) -> {
-                                    final String text = view.getText("text");
-                                    if (!submit.test(text)) {
-                                        prompt(player, title, confirm, icon, text, submit);
-                                    }
-                                }, once))
-                                .build(),
-                        ActionButton.builder(legacy.deserialize(plugin.getLocales().getLocale("back_button")))
-                                .action(DialogAction.customClick((view, audience) -> this.show(api.adaptUser(player)), once))
-                                .build()))));
+                                .build())),
+                DialogType.confirmation(
+                        button(text("dialog_confirm"), view -> {
+                            final String text = view.getText("text");
+                            if (!submit.test(text)) {
+                                prompt(player, title, icon, text, submit);
+                            }
+                        }),
+                        button(text("dialog_back"), view -> this.show(api.adaptUser(player)))));
     }
 
 }

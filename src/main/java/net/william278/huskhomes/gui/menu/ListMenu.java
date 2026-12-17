@@ -20,7 +20,11 @@
 package net.william278.huskhomes.gui.menu;
 
 import de.themoep.inventorygui.*;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import net.kyori.adventure.text.Component;
 import net.william278.huskhomes.gui.HuskHomesGui;
+import net.william278.huskhomes.gui.rating.Rating;
 import net.william278.huskhomes.position.Home;
 import net.william278.huskhomes.position.SavedPosition;
 import net.william278.huskhomes.position.Warp;
@@ -31,13 +35,21 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
-import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
-import java.io.File;
-import java.util.stream.Collectors;
 
 /**
  * A menu for displaying a list of saved positions
@@ -47,10 +59,14 @@ public class ListMenu<T extends SavedPosition> extends Menu {
     private static final String EDIT_HOME_PERMISSION = "huskhomes.command.edithome";
     private static final String EDIT_HOME_OTHER_PERMISSION = "huskhomes.command.edithome.other";
     private static final String EDIT_WARP_PERMISSION = "huskhomes.command.editwarp";
+    private static final int DONE_WIDTH = 154;
     private final List<T> positions;
     private final Type type;
     private final int pageNumber = 1;
-    private boolean filterByServer = false; // Flag to control server filtering
+    private String server;
+    private final Set<Category> categories = EnumSet.noneOf(Category.class);
+    private Map<UUID, Rating.Stats> stats = Map.of();
+    private SortOrder sort = SortOrder.NAME;
 
     @NotNull
     public static ListMenu<Home> homes(@NotNull HuskHomesGui plugin, @NotNull List<Home> homes, @NotNull User owner) {
@@ -104,24 +120,25 @@ public class ListMenu<T extends SavedPosition> extends Menu {
                     },
                     plugin.getLocales().getLocale("teleport_function_button")));
 
-            // Add button at row 6, slot 9: STICK with CMD 20053, toggles server filter
             menu.addElement(new DynamicGuiElement('f', (viewer) -> new StaticGuiElement('f',
-                    icon(20053),
+                    icon(20005),
                     (click) -> {
                         if (click.getWhoClicked() instanceof Player player) {
-                            filterByServer = !filterByServer; // Toggle filter flag
-                            // Rebuild the position group with filtered positions
-                            menu.removeElement('p');
-                            menu.addElement(getPositionGroup(plugin, positions, menu));
-                            menu.setPageNumber(0); // Reset to first page
-                            menu.draw(); // Redraw menu to update display
+                            final int page = getPageNumber(api.adaptUser(player));
+                            this.close(api.adaptUser(player));
+                            openFilter(player, page);
                         }
                         return true;
                     },
-                    plugin.getLocales().getLocale(filterByServer ? "filter_server_all" : "filter_server_current"))));
+                    plugin.getLocales().getLocale("filter_button",
+                            server == null ? plugin.getLocales().getRawLocale("filter_server_any").orElse("") : server,
+                            categoryNames(categories, "filter_category_any"),
+                            matchCount(),
+                            Integer.toString(positions.size())),
+                    plugin.getLocales().getLocale("filter_button_sort", sortName(sort)))));
 
             // Add pagination handling
-            menu.addElement(getPositionGroup(plugin, positions, menu));
+            menu.addElement(getPositionGroup(plugin, positions));
             menu.addElement(new GuiPageElement('l',
                     icon(20037),
                     GuiPageElement.PageAction.PREVIOUS,
@@ -137,38 +154,139 @@ public class ListMenu<T extends SavedPosition> extends Menu {
                 menu.addElement(new StaticGuiElement('i',
                         icon(20007),
                         plugin.getLocales().getLocale("menu_controls_title"),
-                        plugin.getLocales().getLocale("menu_controls_details")));
+                        plugin.getLocales().getLocale("menu_controls_details"),
+                        plugin.getRatings().isEnabled() ? plugin.getLocales().getLocale("menu_controls_ratings") : ""));
             }
         };
     }
 
-    /**
-     * 從 plugins/HuskHomes/server.yml 讀取伺服器名稱
-     */
-    @NotNull
-    private String getServerNameFromConfig(@NotNull HuskHomesGui plugin) {
-        File configFile = new File(plugin.getDataFolder().getParentFile(), "HuskHomes/server.yml");
-        if (!configFile.exists()) {
-            plugin.getLogger().warning("server.yml not found, falling back to default server name");
-            return "default";
+    @Override
+    public void show(@NotNull OnlineUser user) {
+        super.show(user);
+        if (!plugin.getRatings().isEnabled()) {
+            return;
         }
-
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(configFile);
-        String serverName = config.getString("name", "default");
-        return serverName != null ? serverName : "default";
+        final Player player = api.getPlayer(user);
+        plugin.getRatings().stats().thenAccept(loaded -> player.getScheduler().runDelayed(plugin, task -> {
+            this.stats = loaded;
+            update(user, menu -> {
+                menu.removeElement('p');
+                menu.addElement(getPositionGroup(plugin, positions));
+            });
+        }, null, 2L));
     }
 
-    // Modified getPositionGroup to support server filtering
+    private void openFilter(@NotNull Player player, int page) {
+        final Set<String> servers = new LinkedHashSet<>(plugin.getSettings().getServerOrder());
+        positions.stream().map(SavedPosition::getServer).sorted().forEach(servers::add);
+
+        final Runnable refresh = () -> openFilter(player, 0);
+        final List<ActionButton> categoryColumns = categoryButtons(categories, refresh);
+        final List<ActionButton> serverColumn = new ArrayList<>();
+        serverColumn.add(serverButton(null, refresh));
+        servers.forEach(name -> serverColumn.add(serverButton(name, refresh)));
+        final List<ActionButton> sortColumn = new ArrayList<>();
+        for (SortOrder order : SortOrder.values()) {
+            sortColumn.add(option(sortName(order), order.localeId() + "_tooltip", sort == order, () -> {
+                sort = order;
+                refresh.run();
+            }));
+        }
+        final ActionButton clear = option(plugin.getLocales().getRawLocale("filter_clear").orElse(""),
+                "filter_clear_tooltip", false, () -> {
+                    server = null;
+                    categories.clear();
+                    refresh.run();
+                });
+
+        final ActionButton spacer = ActionButton.create(Component.empty(), null, 1, null);
+        final int rows = Math.max((categoryColumns.size() + 1) / 2, Math.max(serverColumn.size(), sortColumn.size() + 1));
+        final List<ActionButton> buttons = new ArrayList<>();
+        for (int row = 0; row < rows; row++) {
+            buttons.add(cell(categoryColumns, row * 2, spacer));
+            buttons.add(cell(categoryColumns, row * 2 + 1, spacer));
+            buttons.add(spacer);
+            buttons.add(cell(serverColumn, row, spacer));
+            buttons.add(spacer);
+            buttons.add(row == rows - 1 ? clear : cell(sortColumn, row, spacer));
+        }
+        buttons.add(ActionButton.create(text("filter_done"), null, DONE_WIDTH, callback(view -> {
+            player.closeDialog();
+            showPage(api.adaptUser(player), page);
+        })));
+
+        showGrid(player, text("filter_title"),
+                List.of(DialogBody.plainMessage(text("filter_description", matchCount(), Integer.toString(positions.size())))),
+                buttons, null, 6);
+    }
+
     @NotNull
-    private GuiElementGroup getPositionGroup(@NotNull HuskHomesGui plugin, @NotNull List<T> positions, @NotNull InventoryGui menu) {
+    private static ActionButton cell(@NotNull List<ActionButton> column, int index, @NotNull ActionButton spacer) {
+        return index < column.size() ? column.get(index) : spacer;
+    }
+
+    @NotNull
+    private ActionButton serverButton(@Nullable String name, @NotNull Runnable refresh) {
+        return option(name == null ? plugin.getLocales().getRawLocale("filter_server_any").orElse("") : name,
+                api.getServer().equals(name) ? "filter_server_here" : "option_select",
+                Objects.equals(server, name), () -> {
+                    server = name;
+                    refresh.run();
+                });
+    }
+
+    @NotNull
+    private String matchCount() {
+        return Long.toString(positions.stream().filter(this::matches).count());
+    }
+
+    private void showPage(@NotNull OnlineUser user, int page) {
+        this.show(user);
+        this.setPageNumber(user, page);
+    }
+
+    private boolean matches(@NotNull SavedPosition position) {
+        return (server == null || server.equals(position.getServer()))
+                && (categories.isEmpty() || !Collections.disjoint(categories, Category.of(position)));
+    }
+
+    @NotNull
+    private GuiElementGroup getPositionGroup(@NotNull HuskHomesGui plugin, @NotNull List<T> positions) {
         final GuiElementGroup group = new GuiElementGroup('p');
-        List<T> filteredPositions = filterByServer ?
-                positions.stream()
-                        .filter(position -> position.getServer().equals(getServerNameFromConfig(plugin)))
-                        .collect(Collectors.toList()) :
-                positions;
-        filteredPositions.forEach(position -> group.addElement(getPositionButton(plugin, position)));
+        positions.stream().filter(this::matches)
+                .sorted(Comparator.comparingInt(position -> -sort.score(stats(position))))
+                .forEach(position -> group.addElement(getPositionButton(plugin, position)));
         return group;
+    }
+
+    private void openRatings(@NotNull Player player, @NotNull SavedPosition position) {
+        if (!canRate(position)) {
+            return;
+        }
+        final OnlineUser user = api.adaptUser(player);
+        final int page = getPageNumber(user);
+        RatingMenu.open(plugin, player, position, () -> showPage(user, page));
+    }
+
+    @NotNull
+    private String ratingLine(@NotNull SavedPosition position) {
+        if (!canRate(position)) {
+            return "";
+        }
+        final Rating.Stats stats = stats(position);
+        return plugin.getLocales().getLocale("item_rating",
+                Integer.toString(stats.likes()), Integer.toString(stats.dislikes()))
+                + "\n" + plugin.getLocales().getLocale("item_visits", Integer.toString(stats.visits()));
+    }
+
+    @NotNull
+    private Rating.Stats stats(@NotNull SavedPosition position) {
+        return stats.getOrDefault(position.getUuid(), Rating.Stats.NONE);
+    }
+
+    @NotNull
+    private String sortName(@NotNull SortOrder order) {
+        return plugin.getLocales().getRawLocale(order.localeId()).orElse(order.name());
     }
 
     // Get a position select button for a SavedPosition
@@ -225,16 +343,19 @@ public class ListMenu<T extends SavedPosition> extends Menu {
                                 switch (type) {
                                     case WARP -> {
                                         if (!player.hasPermission(EDIT_WARP_PERMISSION)) {
+                                            openRatings(player, position);
                                             return true;
                                         }
                                     }
                                     case PUBLIC_HOME, HOME -> {
                                         if (position instanceof Home home) {
                                             if (!player.hasPermission(EDIT_HOME_PERMISSION)) {
+                                                openRatings(player, position);
                                                 return true;
                                             }
                                             if (!player.getUniqueId().equals(home.getOwner().getUuid())
                                                     && !player.hasPermission(EDIT_HOME_OTHER_PERMISSION)) {
+                                                openRatings(player, position);
                                                 return true;
                                             }
                                         }
@@ -269,11 +390,35 @@ public class ListMenu<T extends SavedPosition> extends Menu {
                                 : ""
                         : ""),
 
+                plugin.getLocales().getLocale("item_server", position.getServer()),
+                (Category.of(position).isEmpty() ? ""
+                        : plugin.getLocales().getLocale("item_category", categoryNames(Category.of(position), "category_none"))),
+                ratingLine(position),
+
                 // item_controls
                 (plugin.getSettings().camelCase() ?
                         plugin.getLocales().getLocale("item_controls")
                         : "")
         ));
+    }
+
+    private enum SortOrder {
+        NAME,
+        RATING,
+        VISITS;
+
+        @NotNull
+        private String localeId() {
+            return "sort_" + name().toLowerCase(Locale.ROOT);
+        }
+
+        private int score(@NotNull Rating.Stats stats) {
+            return switch (this) {
+                case NAME -> 0;
+                case RATING -> stats.likes() - stats.dislikes();
+                case VISITS -> stats.visits();
+            };
+        }
     }
 
 }

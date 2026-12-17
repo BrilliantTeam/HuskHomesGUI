@@ -20,12 +20,16 @@
 package net.william278.huskhomes.gui.listener;
 
 import net.william278.huskhomes.event.HomeListEvent;
+import net.william278.huskhomes.event.TeleportEvent;
 import net.william278.huskhomes.event.WarpListEvent;
 import net.william278.huskhomes.gui.HuskHomesGui;
 import net.william278.huskhomes.gui.menu.ListMenu;
 import net.william278.huskhomes.position.Home;
+import net.william278.huskhomes.position.SavedPosition;
 import net.william278.huskhomes.user.OnlineUser;
+import net.william278.huskhomes.user.User;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.jetbrains.annotations.NotNull;
 
@@ -66,6 +70,16 @@ public class ListListener implements Listener {
 
         event.setCancelled(true);
         ListMenu.warps(plugin, event.getWarps()).show(onlineUser);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(@NotNull TeleportEvent event) {
+        if (plugin.getRatings().isEnabled()
+                && event.getTeleport().getTeleporter() instanceof User user
+                && event.getTeleport().getTarget() instanceof SavedPosition position
+                && (!(position instanceof Home home) || home.isPublic())) {
+            plugin.getRatings().visit(position.getUuid(), user.getUuid());
+        }
     }
 
 }

@@ -25,6 +25,7 @@ import net.william278.annotaml.YamlKey;
 import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.Optional;
 
 @YamlFile(header = """
@@ -47,6 +48,10 @@ public class Settings {
     private boolean displayControlsHelpInCore = false;
     @YamlKey("menu.text_wrap_length")
     private int textWrapLength = 17;
+
+    @YamlComment("Display order of server names in the filter dialog")
+    @YamlKey("menu.server_order")
+    private List<String> serverOrder = List.of("第一分流", "第二分流", "第三分流", "第四分流");
 
     @YamlKey("menu.items.default_icon")
     private String defaultIcon = "minecraft:stone";
@@ -74,6 +79,11 @@ public class Settings {
 
     public int getTextWrapLength() {
         return textWrapLength;
+    }
+
+    @NotNull
+    public List<String> getServerOrder() {
+        return serverOrder;
     }
 
     @NotNull

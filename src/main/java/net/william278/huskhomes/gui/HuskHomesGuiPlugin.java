@@ -35,8 +35,14 @@ public interface HuskHomesGuiPlugin {
     @NotNull
     default Locales loadLocales() {
         try {
-            return Annotaml.create(new File(getDataFolder(), "messages-" + loadSettings().getLanguage() + ".yml"),
-                    Annotaml.create(Locales.class, getResource("locales/" + loadSettings().getLanguage() + ".yml")).get()).get();
+            final String language = loadSettings().getLanguage();
+            final File file = new File(getDataFolder(), "messages-" + language + ".yml");
+            final Locales defaults = Annotaml.create(Locales.class, getResource("locales/" + language + ".yml")).get();
+            final Locales locales = Annotaml.create(file, defaults).get();
+            if (locales.addMissing(defaults)) {
+                Annotaml.create(locales).save(file);
+            }
+            return locales;
         } catch (InvocationTargetException | InstantiationException | IllegalAccessException | IOException e) {
             throw new IllegalStateException("Failed to load locales file", e);
         }
