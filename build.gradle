@@ -49,6 +49,7 @@ compileJava.options.encoding = 'UTF-8'
 compileJava.options.release.set 25
 
 processResources {
+    inputs.property 'version', version.toString()
     filesNotMatching(['**/*.png', '**/*.svg']) {
         filter ReplaceTokens as Class, beginToken: '${', endToken: '}',
                 tokens: rootProject.ext.properties

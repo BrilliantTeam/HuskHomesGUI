@@ -40,6 +40,7 @@ import net.william278.huskhomes.position.Warp;
 import net.william278.huskhomes.user.OnlineUser;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -198,6 +199,7 @@ public abstract class Menu {
         final Map<String, String> tags = position.getMeta().getTags();
         final Material material = tags.containsKey(TAG_KEY) ? Material.matchMaterial(tags.get(TAG_KEY)) : null;
         final ItemStack itemStack = new ItemStack(material != null && material.isItem() ? material : fallbackMaterial);
+        itemStack.addItemFlags(ItemFlag.values());
         if (tags.containsKey(CUSTOM_MODEL_DATA_KEY)) {
             try {
                 itemStack.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData()
